@@ -1,10 +1,15 @@
 package com.noctsaku.reellink;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -15,6 +20,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
+import android.widget.Toast;
+
+import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -91,13 +100,24 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
+                // WhatsApp share: hand the text straight to WhatsApp so the
+                // user picks people in WhatsApp's own contact picker.
+                if (host.equals("wa.me") || host.endsWith(".whatsapp.com")
+                        || host.equals("api.whatsapp.com")) {
+                    shareToWhatsApp(extractWhatsAppText(uri));
+                    return true;
+                }
                 // Keep Instagram main-frame navigations inside the app:
                 // the embed player itself (subframe) is unaffected.
                 if (host.equals("instagram.com") || host.endsWith(".instagram.com")) {
                     return true;
                 }
-                // WhatsApp share links and other external schemes go to their apps.
+                // Other external schemes go to their apps.
                 String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+                if (scheme.equals("whatsapp")) {
+                    shareToWhatsApp(extractWhatsAppText(uri));
+                    return true;
+                }
                 if (!scheme.equals("http") && !scheme.equals("https")) {
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW, uri));
@@ -168,6 +188,68 @@ public class MainActivity extends Activity {
                 + "if(f){f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));}"
                 + "})();";
         webView.evaluateJavascript(js, null);
+        // The link is auto-detected and generated: copy it and point the
+        // user at the WhatsApp button so sharing takes one tap.
+        new Handler(Looper.getMainLooper()).postDelayed(this::finishShareFlow, 900);
+    }
+
+    /** After auto-generating from a shared link: copy it, highlight WhatsApp. */
+    private void finishShareFlow() {
+        String js = "(function(){"
+                + "var s=document.getElementById('share-link');"
+                + "var w=document.getElementById('whatsapp-btn');"
+                + "if(w){w.scrollIntoView({behavior:'smooth',block:'center'});"
+                + "w.style.boxShadow='0 0 0 3px #25D366';"
+                + "setTimeout(function(){w.style.boxShadow='';},4000);}"
+                + "return s?s.value:'';"
+                + "})();";
+        webView.evaluateJavascript(js, value -> {
+            String shareLink = value == null ? "" : value.replaceAll("^\"|\"$", "");
+            if (!shareLink.isEmpty()) {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("ReelLink", shareLink));
+                }
+                Toast.makeText(this,
+                        "Link ready & copied — tap WhatsApp to send it",
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    /** Open WhatsApp's contact picker with the share text pre-filled. */
+    private void shareToWhatsApp(String text) {
+        if (text == null || text.isEmpty()) text = "Watch this video";
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        send.setPackage("com.whatsapp");
+        try {
+            startActivity(send);
+        } catch (Exception e) {
+            // WhatsApp not installed: fall back to the system share sheet.
+            try {
+                startActivity(Intent.createChooser(send, "Send link"));
+            } catch (Exception ignored) {
+                // Nothing can handle it; stay in ReelLink.
+            }
+        }
+    }
+
+    /** Pull the ?text= payload out of a wa.me / whatsapp share URL. */
+    private String extractWhatsAppText(Uri uri) {
+        String text = uri.getQueryParameter("text");
+        if (text != null) return text;
+        String raw = uri.toString();
+        int idx = raw.indexOf("text=");
+        if (idx >= 0) {
+            try {
+                return URLDecoder.decode(raw.substring(idx + 5), "UTF-8");
+            } catch (UnsupportedEncodingException ignored) {
+                return raw.substring(idx + 5);
+            }
+        }
+        return null;
     }
 
     private String jsQuote(String s) {
