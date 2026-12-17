@@ -278,10 +278,10 @@ body.watch-page {
   /* Crop: hide the embed's 54px profile header on top and push its
      footer (likes/comments/caption) below the visible stage. */
   top: -54px;
-  height: calc(100% + 54px + 240px);
+  height: calc(100% + 54px + 460px);
 }
-.stage-post .crop iframe { height: calc(100% + 54px + 300px); }
-.stage-tv .crop iframe { height: calc(100% + 54px + 220px); }
+.stage-post .crop iframe { height: calc(100% + 54px + 540px); }
+.stage-tv .crop iframe { height: calc(100% + 54px + 420px); }
 
 .fs-btn {
   position: absolute;
@@ -332,5 +332,5 @@ body.watch-page .fallback { margin: 0 14px 14px; }
 .player-frame iframe {
   top: -54px;
   bottom: auto;
-  height: calc(100% + 54px + 240px);
+  height: calc(100% + 54px + 460px);
 }
