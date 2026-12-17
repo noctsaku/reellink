@@ -1,6 +1,6 @@
 /* ReelLink service worker — caches the app shell only.
    Instagram embeds and videos are never cached. */
-var CACHE = 'reellink-shell-v1';
+var CACHE = 'reellink-shell-v2';
 var SHELL = [
   './',
   'index.html',
@@ -34,15 +34,31 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return; // let Instagram stream normally
   if (event.request.method !== 'GET') return;
+
+  function store(res) {
+    if (res && res.status === 200) {
+      var copy = res.clone();
+      caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
+    }
+    return res;
+  }
+
+  /* Pages: network-first so updates (like the clean player) show at once,
+     with the cached shell as an offline fallback. */
+  var isPage = event.request.mode === 'navigate' || /\.html$/.test(url.pathname) || url.pathname.endsWith('/');
+  if (isPage) {
+    event.respondWith(
+      fetch(event.request).then(store).catch(function () {
+        return caches.match(event.request, { ignoreSearch: true });
+      })
+    );
+    return;
+  }
+
+  /* Assets: stale-while-revalidate. */
   event.respondWith(
     caches.match(event.request, { ignoreSearch: true }).then(function (hit) {
-      var network = fetch(event.request).then(function (res) {
-        if (res && res.status === 200) {
-          var copy = res.clone();
-          caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
-        }
-        return res;
-      }).catch(function () { return hit; });
+      var network = fetch(event.request).then(store).catch(function () { return hit; });
       return hit || network;
     })
   );
