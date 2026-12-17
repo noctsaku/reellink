@@ -30,6 +30,48 @@
 
   frame.src = parsed.embedUrl;
   originalBtn.href = parsed.canonical;
+
+  /* Clean-player cover: Instagram's embed caps the video height, which can
+     leave its white likes/comments footer inside the stage. We learn the
+     embed's real content height from its postMessage (or estimate it), then
+     scale the iframe so the video itself covers the whole stage and the
+     footer falls below the crop. */
+  var stageEl = document.querySelector('.stage');
+  var HEADER_PX = 54;
+  var FOOTER_PX = parsed.type === 'p' ? 300 : 230;
+  var embedHeight = 0;
+  var videoAspect = parsed.type === 'p' ? 1 : 16 / 9; // height / width
+  function applyCover() {
+    var stageH = stageEl.clientHeight;
+    var stageW = stageEl.clientWidth;
+    if (!stageH || !stageW) return;
+    var videoH = embedHeight ? (embedHeight - HEADER_PX - FOOTER_PX) : Math.min(stageW * videoAspect, 600);
+    if (videoH < 50) videoH = Math.min(stageW * videoAspect, 600);
+    var scale = stageH / videoH;
+    if (scale < 1) scale = 1;
+    if (scale > 2.4) scale = 2.4;
+    frame.style.height = embedHeight ? embedHeight + 'px' : 'calc(100% + ' + (HEADER_PX + FOOTER_PX + 200) + 'px)';
+    frame.style.transformOrigin = '50% 0';
+    frame.style.transform = 'translateY(' + (-HEADER_PX * scale) + 'px) scale(' + scale + ')';
+  }
+  window.addEventListener('message', function (e) {
+    if (!e.origin || e.origin.indexOf('instagram.com') === -1) return;
+    var h = 0;
+    try {
+      var d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+      if (d && typeof d.height === 'number') h = d.height;
+      else if (typeof d === 'number') h = d;
+    } catch (err) { /* not our message */ }
+    if (h > 100) { embedHeight = h; applyCover(); }
+  });
+  frame.addEventListener('load', function () {
+    applyCover();
+    window.setTimeout(applyCover, 1200);
+    window.setTimeout(applyCover, 3000);
+  });
+  window.addEventListener('resize', applyCover);
+  document.addEventListener('fullscreenchange', function () { window.setTimeout(applyCover, 150); });
+  applyCover();
   whatsappBtn.href = 'https://wa.me/?text=' + encodeURIComponent('Watch this video: ' + window.location.href);
 
   /* Instagram-style creator tag: just the username, bottom-left over the
@@ -61,6 +103,11 @@
       if (data) {
         if (data.author_name) showCreator(data.author_name);
         if (data.title) showCaption(data.title);
+        if (data.thumbnail_width && data.thumbnail_height) {
+          videoAspect = data.thumbnail_height / data.thumbnail_width;
+          stageEl.style.aspectRatio = data.thumbnail_width + ' / ' + data.thumbnail_height;
+          applyCover();
+        }
       }
     } catch (e) { /* keep hidden */ }
     delete window[cbName];

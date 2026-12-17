@@ -160,6 +160,48 @@
 
   var playerBox = document.getElementById('player-box');
   var playerIframe = document.getElementById('player-iframe');
+  var playerCrop = playerBox ? playerBox.querySelector('.crop') : null;
+
+  /* Clean-player cover (same approach as the watch page): scale the embed
+     so the video covers the frame and Instagram's white footer falls below
+     the crop. Height comes from the embed's postMessage when available. */
+  var homeEmbedHeight = 0;
+  var homeParsed = null;
+  function applyHomeCover() {
+    if (!playerCrop || !homeParsed) return;
+    var stageH = playerCrop.clientHeight;
+    var stageW = playerCrop.clientWidth;
+    if (!stageH || !stageW) return;
+    var HEADER_PX = 54;
+    var FOOTER_PX = homeParsed.type === 'p' ? 300 : 230;
+    var aspect = homeParsed.type === 'p' ? 1 : 16 / 9;
+    var videoH = homeEmbedHeight ? (homeEmbedHeight - HEADER_PX - FOOTER_PX) : Math.min(stageW * aspect, 600);
+    if (videoH < 50) videoH = Math.min(stageW * aspect, 600);
+    var scale = stageH / videoH;
+    if (scale < 1) scale = 1;
+    if (scale > 2.4) scale = 2.4;
+    playerIframe.style.height = homeEmbedHeight ? homeEmbedHeight + 'px' : 'calc(100% + ' + (HEADER_PX + FOOTER_PX + 200) + 'px)';
+    playerIframe.style.transformOrigin = '50% 0';
+    playerIframe.style.transform = 'translateY(' + (-HEADER_PX * scale) + 'px) scale(' + scale + ')';
+  }
+  window.addEventListener('message', function (e) {
+    if (!e.origin || e.origin.indexOf('instagram.com') === -1) return;
+    var h = 0;
+    try {
+      var d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+      if (d && typeof d.height === 'number') h = d.height;
+      else if (typeof d === 'number') h = d;
+    } catch (err) { /* ignore */ }
+    if (h > 100) { homeEmbedHeight = h; applyHomeCover(); }
+  });
+  if (playerIframe) {
+    playerIframe.addEventListener('load', function () {
+      applyHomeCover();
+      window.setTimeout(applyHomeCover, 1200);
+      window.setTimeout(applyHomeCover, 3000);
+    });
+  }
+  window.addEventListener('resize', applyHomeCover);
 
   function makeLink() {
     hideError();
@@ -177,8 +219,11 @@
     previewBtn.href = currentLink;
     resultBox.classList.add('show');
     // Paste-and-watch: play the video right here on the home page.
+    homeParsed = parsed;
+    homeEmbedHeight = 0;
     playerIframe.src = parsed.embedUrl;
     playerBox.hidden = false;
+    applyHomeCover();
     addRecent(parsed, currentLink);
     playerBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
