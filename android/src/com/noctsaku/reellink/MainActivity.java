@@ -86,6 +86,7 @@ public class MainActivity extends Activity {
 
     private String currentCode;
     private String currentType;
+    private String currentUsername = "";
     private String currentShareLink;
 
     // ---------- lifecycle ----------
@@ -318,7 +319,8 @@ public class MainActivity extends Activity {
         errorText.setVisibility(View.GONE);
         currentCode = parsed[0];
         currentType = parsed[1];
-        currentShareLink = buildShareLink(currentCode, currentType);
+        currentUsername = parsed.length > 2 ? parsed[2] : "";
+        currentShareLink = buildShareLink(currentCode, currentType, currentUsername);
         shareLinkText.setText(currentShareLink);
         shareRow.setVisibility(View.VISIBLE);
         playVideo(currentCode, currentType);
@@ -363,24 +365,31 @@ public class MainActivity extends Activity {
         errorText.setVisibility(View.VISIBLE);
     }
 
-    /** Returns {code, type} or null. */
+    private static final Pattern USERNAME_PATTERN =
+            Pattern.compile("instagram\\.com/([A-Za-z0-9._]{1,30})/(?:reels?|p|tv)/", Pattern.CASE_INSENSITIVE);
+
+    /** Returns {code, type, username} or null. */
     private String[] parseIgLink(String raw) {
         if (raw == null) return null;
         String text = raw.trim();
         if (text.isEmpty()) return null;
-        if (BARE_CODE_PATTERN.matcher(text).matches()) return new String[]{text, "reel"};
+        if (BARE_CODE_PATTERN.matcher(text).matches()) return new String[]{text, "reel", ""};
         Matcher m = CODE_PATTERN.matcher(text);
         if (m.find()) {
             String seg = m.group(1).toLowerCase();
             String type = seg.equals("p") ? "p" : seg.equals("tv") ? "tv" : "reel";
-            return new String[]{m.group(2), type};
+            String username = "";
+            Matcher um = USERNAME_PATTERN.matcher(text);
+            if (um.find()) username = um.group(1);
+            return new String[]{m.group(2), type, username};
         }
         return null;
     }
 
-    private String buildShareLink(String code, String type) {
+    private String buildShareLink(String code, String type, String username) {
         String link = SITE_BASE + "watch.html?v=" + code;
         if (!"reel".equals(type)) link += "&t=" + type;
+        if (username != null && !username.isEmpty()) link += "&u=" + username;
         return link;
     }
 
@@ -406,6 +415,12 @@ public class MainActivity extends Activity {
                             + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
             CookieManager.getInstance().setAcceptCookie(true);
             CookieManager.getInstance().setAcceptThirdPartyCookies(playerView, true);
+            playerView.addJavascriptInterface(new Object() {
+                @android.webkit.JavascriptInterface
+                public void share() {
+                    runOnUiThread(() -> shareSystem());
+                }
+            }, "ReelLinkApp");
             playerView.setWebChromeClient(new WebChromeClient() {
                 @Override
                 public void onProgressChanged(WebView view, int p) {
@@ -453,15 +468,46 @@ public class MainActivity extends Activity {
         }
 
         int footerCrop = "p".equals(type) ? 540 : "tv".equals(type) ? 420 : 460;
+        String canonical = "https://www.instagram.com/" + ("p".equals(type) ? "p" : "tv".equals(type) ? "tv" : "reel") + "/" + code + "/";
         String html = "<!DOCTYPE html><html><head><meta charset='utf-8'>"
                 + "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                + "<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}"
+                + "<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden;font-family:sans-serif}"
                 + ".crop{position:absolute;inset:0;overflow:hidden}"
                 + "iframe{position:absolute;left:0;width:100%;border:0;top:-54px;height:calc(100% + 54px + " + footerCrop + "px)}"
+                + ".creator{position:absolute;left:12px;bottom:14px;display:flex;align-items:center;gap:8px;z-index:3;text-shadow:0 1px 6px rgba(0,0,0,.8)}"
+                + ".avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid rgba(255,255,255,.85)}"
+                + ".cname{color:#fff;font-weight:700;font-size:15px}"
+                + ".caption{position:absolute;left:12px;bottom:54px;max-width:calc(100% - 110px);margin:0;color:#fff;font-size:13.5px;line-height:1.35;text-shadow:0 1px 6px rgba(0,0,0,.85);z-index:3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}"
+                + ".rail{position:absolute;right:8px;bottom:16px;display:flex;flex-direction:column;gap:16px;z-index:3}"
+                + ".rb{background:none;border:0;color:#fff;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600;padding:0;text-shadow:0 1px 6px rgba(0,0,0,.85)}"
+                + ".rb svg{width:30px;height:30px;fill:#fff;filter:drop-shadow(0 1px 4px rgba(0,0,0,.6))}"
+                + ".rb.liked svg{fill:#ff3040}"
+                + ".note{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:86%;background:rgba(10,14,24,.92);border:1px solid #22314e;border-radius:14px;color:#e8eef7;font-size:13.5px;padding:12px;z-index:4}"
                 + "</style></head><body><div class='crop'>"
                 + "<iframe src='" + embedUrl(code, type) + "' allowfullscreen scrolling='no' "
                 + "allow='autoplay; encrypted-media; picture-in-picture; fullscreen'></iframe>"
-                + "</div></body></html>";
+                + "</div>"
+                + "<div class='creator' id='creator' style='display:none'><span class='avatar' id='avatar'>?</span><span class='cname' id='cname'></span></div>"
+                + "<p class='caption' id='caption' style='display:none'></p>"
+                + "<div class='rail'>"
+                + "<button class='rb' id='like'><svg viewBox='0 0 24 24'><path d='M12 21s-7.5-4.6-10-9.3C.4 8.6 2.3 5 5.7 5c2 0 3.4 1.1 4.3 2.4h4C15 6.1 16.4 5 18.4 5c3.4 0 5.3 3.6 3.7 6.7C19.5 16.4 12 21 12 21z'/></svg><span id='liketxt'>Like</span></button>"
+                + "<button class='rb' id='comment'><svg viewBox='0 0 24 24'><path d='M12 3C6.5 3 2 6.6 2 11c0 2.5 1.5 4.7 3.8 6.1-.2 1.1-.8 2.6-1.8 3.9 2.2-.3 4.3-1.3 5.7-2.4.7.1 1.5.2 2.3.2 5.5 0 10-3.6 10-8S17.5 3 12 3z'/></svg><span>Comment</span></button>"
+                + "<button class='rb' id='share'><svg viewBox='0 0 24 24'><path d='M21.9 2.1 3.4 10.6c-.9.4-.9 1.7.1 2.1l4.7 1.5 1.8 5.6c.3.9 1.5 1.2 2.2.5l2.7-2.7 4.9 3.6c.8.6 2 .2 2.3-.8l2.3-16.5c.2-1.1-.9-2-2-1.8z'/></svg><span>Share</span></button>"
+                + "</div>"
+                + "<div class='note' id='note' style='display:none'>Comments live on Instagram for this video.</div>"
+                + "<script>"
+                + "var CODE='" + code + "',CANON='" + canonical + "',U0='" + currentUsername + "';"
+                + "function showCreator(u){if(!u)return;document.getElementById('cname').textContent='@'+u;document.getElementById('avatar').textContent=u.charAt(0).toUpperCase();document.getElementById('creator').style.display='flex';}"
+                + "function showCaption(t){if(!t)return;var c=String(t).replace(/\\s+/g,' ').trim();if(!c)return;var el=document.getElementById('caption');el.textContent=c.length>140?c.slice(0,140)+'…':c;el.style.display='-webkit-box';}"
+                + "if(U0)showCreator(U0);"
+                + "window.__oe=function(d){try{if(d){if(d.author_name)showCreator(d.author_name);if(d.title)showCaption(d.title);}}catch(e){}};"
+                + "var s=document.createElement('script');s.src='https://api.instagram.com/oembed/?url='+encodeURIComponent(CANON)+'&callback=__oe';document.body.appendChild(s);"
+                + "function likes(){try{return JSON.parse(localStorage.getItem('reellink.likes')||'[]')}catch(e){return[]}}"
+                + "function renderLike(){var on=likes().indexOf(CODE)!==-1;document.getElementById('like').className='rb'+(on?' liked':'');document.getElementById('liketxt').textContent=on?'Liked':'Like';}"
+                + "document.getElementById('like').onclick=function(){var l=likes();var i=l.indexOf(CODE);if(i===-1)l.push(CODE);else l.splice(i,1);try{localStorage.setItem('reellink.likes',JSON.stringify(l))}catch(e){}renderLike();};renderLike();"
+                + "document.getElementById('comment').onclick=function(){var n=document.getElementById('note');n.style.display=n.style.display==='none'?'block':'none';};"
+                + "document.getElementById('share').onclick=function(){if(window.ReelLinkApp)ReelLinkApp.share();};"
+                + "</script></body></html>";
         playerView.loadDataWithBaseURL("https://noctsaku.github.io/", html, "text/html", "utf-8", null);
     }
 
