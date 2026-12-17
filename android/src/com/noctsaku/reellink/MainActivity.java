@@ -74,7 +74,11 @@ public class MainActivity extends Activity {
     private WebView playerView;
     private ProgressBar progressBar;
     private LinearLayout shareRow;
+    private TextView linkCreatedText;
     private TextView shareLinkText;
+    private Button shareBtn;
+    private Button whatsBtn;
+    private ScrollView scrollView;
     private LinearLayout recentsBox;
     private FrameLayout rootLayout;
     private View customView;
@@ -114,6 +118,7 @@ public class MainActivity extends Activity {
 
     private View buildUi() {
         ScrollView scroll = new ScrollView(this);
+        scrollView = scroll;
         scroll.setBackgroundColor(BG);
         scroll.setFillViewport(true);
 
@@ -188,24 +193,36 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
         playerHolder.addView(progressBar, pbLp);
 
-        // Share row: generated link + WhatsApp + Copy.
+        // Share row: "Link created" status + Share / WhatsApp / Copy.
         shareRow = new LinearLayout(this);
         shareRow.setOrientation(LinearLayout.VERTICAL);
         shareRow.setVisibility(View.GONE);
+
+        linkCreatedText = new TextView(this);
+        linkCreatedText.setText("✓ Link created");
+        linkCreatedText.setTextColor(GREEN);
+        linkCreatedText.setTextSize(16);
+        linkCreatedText.setTypeface(Typeface.DEFAULT_BOLD);
+        linkCreatedText.setPadding(0, dp(14), 0, dp(2));
+        shareRow.addView(linkCreatedText);
+
         shareLinkText = new TextView(this);
         shareLinkText.setTextColor(MUTED);
         shareLinkText.setTextSize(12.5f);
         shareLinkText.setSingleLine(true);
         shareLinkText.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        shareLinkText.setPadding(0, dp(12), 0, dp(8));
+        shareLinkText.setPadding(0, 0, 0, dp(10));
         shareRow.addView(shareLinkText);
 
         LinearLayout shareBtns = new LinearLayout(this);
         shareBtns.setOrientation(LinearLayout.HORIZONTAL);
-        Button whatsBtn = bigButton("Send on WhatsApp", GREEN, Color.WHITE);
+        shareBtn = bigButton("Share", ACCENT, Color.WHITE);
+        shareBtns.addView(shareBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        whatsBtn = bigButton("WhatsApp", GREEN, Color.WHITE);
         LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        wLp.leftMargin = dp(8);
         shareBtns.addView(whatsBtn, wLp);
-        Button copyBtn = bigButton("Copy link", CARD, TEXT);
+        Button copyBtn = bigButton("Copy", CARD, TEXT);
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         cLp.leftMargin = dp(8);
         shareBtns.addView(copyBtn, cLp);
@@ -231,6 +248,7 @@ public class MainActivity extends Activity {
 
         pasteBtn.setOnClickListener(v -> pasteFromClipboard());
         watchBtn.setOnClickListener(v -> playFromInput(false));
+        shareBtn.setOnClickListener(v -> shareSystem());
         whatsBtn.setOnClickListener(v -> shareToWhatsApp());
         copyBtn.setOnClickListener(v -> copyShareLink(true));
 
@@ -306,8 +324,37 @@ public class MainActivity extends Activity {
         playVideo(currentCode, currentType);
         addRecent(currentCode, currentType);
         if (fromShare) {
+            // Shared into the app: the link is auto-created. Show it clearly,
+            // copy it, and bring the Share options into view.
             copyShareLink(false);
-            Toast.makeText(this, "Link ready & copied — tap WhatsApp to send it", Toast.LENGTH_LONG).show();
+            shareRow.post(() -> {
+                scrollView.smoothScrollTo(0, shareRow.getTop());
+                highlightShareButtons();
+            });
+            Toast.makeText(this, "Link created — tap Share or WhatsApp to send it", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Brief green glow on the Share/WhatsApp buttons after auto-creating a link. */
+    private void highlightShareButtons() {
+        int glow = Color.parseColor("#25D366");
+        shareBtn.setBackground(roundedBg(ACCENT, glow, 12));
+        whatsBtn.setBackground(roundedBg(GREEN, glow, 12));
+        shareRow.postDelayed(() -> {
+            shareBtn.setBackground(roundedBg(ACCENT, ACCENT, 12));
+            whatsBtn.setBackground(roundedBg(GREEN, GREEN, 12));
+        }, 4000);
+    }
+
+    /** System share sheet with the created link. */
+    private void shareSystem() {
+        if (currentShareLink == null) return;
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, "Watch this video: " + currentShareLink);
+        try {
+            startActivity(Intent.createChooser(send, "Send link"));
+        } catch (Exception ignored) {
         }
     }
 
@@ -582,9 +629,17 @@ public class MainActivity extends Activity {
         }
         if (Intent.ACTION_SEND.equals(action)) {
             String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (text == null && intent.getClipData() != null && intent.getClipData().getItemCount() > 0) {
+                CharSequence cs = intent.getClipData().getItemAt(0).coerceToText(this);
+                if (cs != null) text = cs.toString();
+            }
             if (text != null) {
                 Matcher m = IG_URL_PATTERN.matcher(text);
                 if (m.find()) return m.group();
+                // Some shares carry the bare code or a scheme-less URL.
+                if (CODE_PATTERN.matcher(text).find() || BARE_CODE_PATTERN.matcher(text.trim()).matches()) {
+                    return text.trim();
+                }
             }
         }
         return null;
