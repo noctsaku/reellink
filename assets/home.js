@@ -175,9 +175,13 @@
     var HEADER_PX = 54;
     var FOOTER_PX = homeParsed.type === 'p' ? 300 : 230;
     var aspect = homeParsed.type === 'p' ? 1 : 16 / 9;
-    var videoH = homeEmbedHeight ? (homeEmbedHeight - HEADER_PX - FOOTER_PX) : Math.min(stageW * aspect, 600);
+    var videoH = Math.min(stageW * aspect, 600);
+    var intrinsic = stageW * aspect + HEADER_PX + FOOTER_PX;
+    if (homeEmbedHeight && homeEmbedHeight > 200 && homeEmbedHeight < intrinsic + 40) {
+      videoH = Math.min(videoH, homeEmbedHeight - HEADER_PX - FOOTER_PX);
+    }
     if (videoH < 50) videoH = Math.min(stageW * aspect, 600);
-    var scale = stageH / videoH;
+    var scale = (stageH / videoH) * 1.03;
     if (scale < 1) scale = 1;
     if (scale > 2.4) scale = 2.4;
     playerIframe.style.height = homeEmbedHeight ? homeEmbedHeight + 'px' : 'calc(100% + ' + (HEADER_PX + FOOTER_PX + 200) + 'px)';
