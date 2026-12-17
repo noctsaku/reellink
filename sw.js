@@ -1,6 +1,6 @@
 /* ReelLink service worker — caches the app shell only.
    Instagram embeds and videos are never cached. */
-var CACHE = 'reellink-shell-v2';
+var CACHE = 'reellink-shell-v4';
 var SHELL = [
   './',
   'index.html',
@@ -55,11 +55,11 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
-  /* Assets: stale-while-revalidate. */
+  /* Assets: network-first too, so returning visitors always get the newest
+     player code; cache is only an offline fallback. */
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then(function (hit) {
-      var network = fetch(event.request).then(store).catch(function () { return hit; });
-      return hit || network;
+    fetch(event.request).then(store).catch(function () {
+      return caches.match(event.request, { ignoreSearch: true });
     })
   );
 });
