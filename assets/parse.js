@@ -10,11 +10,12 @@
 
   function fail(error) { return { ok: false, error: error }; }
 
-  function ok(code, type) {
+  function ok(code, type, username) {
     return {
       ok: true,
       code: code,
       type: type,
+      username: username || '',
       canonical: buildCanonicalUrl(code, type),
       embedUrl: buildEmbedUrl(code, type)
     };
@@ -72,7 +73,9 @@
       if (Object.prototype.hasOwnProperty.call(TYPE_SEGMENTS, seg)) {
         var code = parts[i + 1] || '';
         if (!isValidCode(code)) return fail('That link is missing its video code. Copy the full link from Instagram and try again.');
-        return ok(code, TYPE_SEGMENTS[seg]);
+        var username = '';
+        if (i > 0 && /^[A-Za-z0-9._]{1,30}$/.test(parts[i - 1])) username = parts[i - 1];
+        return ok(code, TYPE_SEGMENTS[seg], username);
       }
     }
 
@@ -86,18 +89,21 @@
     if (base && base.slice(-1) !== '/') base += '/';
     var link = base + 'watch.html?v=' + encodeURIComponent(parsed.code);
     if (parsed.type && parsed.type !== 'reel') link += '&t=' + encodeURIComponent(parsed.type);
+    if (parsed.username) link += '&u=' + encodeURIComponent(parsed.username);
     return link;
   }
 
-  /* Validate watch-page query params (?v=CODE&t=reel|p|tv). */
+  /* Validate watch-page query params (?v=CODE&t=reel|p|tv&u=username). */
   function parseWatchParams(search) {
     var params;
     try { params = new URLSearchParams(search || ''); } catch (e) { return fail('This link looks broken.'); }
     var code = params.get('v') || '';
     var t = (params.get('t') || 'reel').toLowerCase();
+    var u = params.get('u') || '';
     if (!isValidCode(code)) return fail('This link is missing its video code.');
     if (t !== 'reel' && t !== 'p' && t !== 'tv') t = 'reel';
-    return ok(code, t);
+    if (!/^[A-Za-z0-9._]{1,30}$/.test(u)) u = '';
+    return ok(code, t, u);
   }
 
   var api = {

@@ -32,6 +32,85 @@
   originalBtn.href = parsed.canonical;
   whatsappBtn.href = 'https://wa.me/?text=' + encodeURIComponent('Watch this video: ' + window.location.href);
 
+  /* Instagram-style creator tag: just the username, bottom-left over the
+     video, so it feels like watching a reel. Username comes from the link
+     (&u=) when known; otherwise it is resolved via Instagram oEmbed. */
+  var creatorEl = document.getElementById('creator');
+  var creatorAvatar = document.getElementById('creator-avatar');
+  var creatorName = document.getElementById('creator-name');
+  var captionEl = document.getElementById('caption');
+  function showCreator(username) {
+    if (!username) return;
+    creatorName.textContent = '@' + username;
+    creatorAvatar.textContent = username.charAt(0).toUpperCase();
+    creatorEl.hidden = false;
+  }
+  function showCaption(text) {
+    if (!text) return;
+    var clean = String(text).replace(/\s+/g, ' ').trim();
+    if (!clean) return;
+    captionEl.textContent = clean.length > 140 ? clean.slice(0, 140) + '…' : clean;
+    captionEl.hidden = false;
+  }
+  if (parsed.username) showCreator(parsed.username);
+  /* Real metadata (author + caption) via Instagram oEmbed. Like/comment
+     counts are not exposed publicly, so none are shown — no fake numbers. */
+  var cbName = 'reellinkOembed' + Date.now();
+  window[cbName] = function (data) {
+    try {
+      if (data) {
+        if (data.author_name) showCreator(data.author_name);
+        if (data.title) showCaption(data.title);
+      }
+    } catch (e) { /* keep hidden */ }
+    delete window[cbName];
+  };
+  var s = document.createElement('script');
+  s.src = 'https://api.instagram.com/oembed/?url=' + encodeURIComponent(parsed.canonical) + '&callback=' + cbName;
+  s.onerror = function () { delete window[cbName]; };
+  document.body.appendChild(s);
+
+  /* Transparent Instagram-style action rail. */
+  var likeBtn = document.getElementById('like-btn');
+  var LIKES_KEY = 'reellink.likes.v1';
+  function loadLikes() {
+    try { return JSON.parse(window.localStorage.getItem(LIKES_KEY) || '[]'); } catch (e) { return []; }
+  }
+  function renderLike() {
+    var liked = loadLikes().indexOf(parsed.code) !== -1;
+    likeBtn.classList.toggle('liked', liked);
+    likeBtn.querySelector('span').textContent = liked ? 'Liked' : 'Like';
+  }
+  likeBtn.addEventListener('click', function () {
+    var likes = loadLikes();
+    var idx = likes.indexOf(parsed.code);
+    if (idx === -1) likes.push(parsed.code); else likes.splice(idx, 1);
+    try { window.localStorage.setItem(LIKES_KEY, JSON.stringify(likes)); } catch (e) { /* ignore */ }
+    renderLike();
+  });
+  renderLike();
+
+  var commentNote = document.getElementById('comment-note');
+  document.getElementById('comment-original').href = parsed.canonical;
+  document.getElementById('comment-btn').addEventListener('click', function () {
+    commentNote.hidden = !commentNote.hidden;
+  });
+  document.getElementById('comment-close').addEventListener('click', function () {
+    commentNote.hidden = true;
+  });
+
+  document.getElementById('share-btn').addEventListener('click', function () {
+    var link = window.location.href;
+    if (navigator.share) {
+      navigator.share({ title: 'Watch this video', text: 'Watch this video: ' + link, url: link }).catch(function () { /* dismissed */ });
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(link).then(function () {
+        copiedNote.classList.add('show');
+        window.setTimeout(function () { copiedNote.classList.remove('show'); }, 2200);
+      });
+    }
+  });
+
   var loaded = false;
   frame.addEventListener('load', function () {
     loaded = true;
