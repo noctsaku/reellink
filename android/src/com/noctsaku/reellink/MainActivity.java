@@ -5,11 +5,14 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -18,164 +21,82 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.UnsupportedEncodingException;
-import java.net.URLDecoder;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * ReelLink Android app.
+ * ReelLink — native app.
  *
- * A focused WebView shell around the ReelLink web app. It also:
- *  - receives Instagram links shared from other apps (Share -> ReelLink),
- *  - opens Instagram reel/post/tv links directly when tapped,
- *  - keeps the user inside ReelLink: main-frame navigations to
- *    instagram.com (e.g. an embed tap-through) are blocked so the
- *    video stays in the app instead of opening Instagram.
+ * One job: paste an Instagram link, watch the video right here, and
+ * share a clean link on WhatsApp. No website UI inside the app.
+ * Recents are kept for 24 hours only, then they reset automatically.
  */
 public class MainActivity extends Activity {
 
-    private static final String HOME_URL = "https://noctsaku.github.io/reellink/";
+    private static final String SITE_BASE = "https://noctsaku.github.io/reellink/";
+    private static final String PREFS = "reellink";
+    private static final String KEY_RECENTS = "recents";
+    private static final long RECENT_TTL_MS = 24L * 60 * 60 * 1000;
+    private static final int MAX_RECENTS = 20;
+
     private static final Pattern IG_URL_PATTERN =
             Pattern.compile("https?://(?:www\\.)?instagram\\.com/\\S+", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CODE_PATTERN =
+            Pattern.compile("/(reels?|p|tv)/([A-Za-z0-9_-]{5,30})", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BARE_CODE_PATTERN =
+            Pattern.compile("^[A-Za-z0-9_-]{8,20}$");
 
-    private WebView webView;
+    private static final int BG = Color.parseColor("#0b0f17");
+    private static final int CARD = Color.parseColor("#131b2c");
+    private static final int BORDER = Color.parseColor("#22314e");
+    private static final int TEXT = Color.parseColor("#e8eef7");
+    private static final int MUTED = Color.parseColor("#8fa3bf");
+    private static final int ACCENT = Color.parseColor("#7c5cff");
+    private static final int GREEN = Color.parseColor("#1faa55");
+
+    private EditText input;
+    private TextView errorText;
+    private FrameLayout playerHolder;
+    private WebView playerView;
     private ProgressBar progressBar;
+    private LinearLayout shareRow;
+    private TextView shareLinkText;
+    private LinearLayout recentsBox;
     private FrameLayout rootLayout;
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
-    private String pendingIgLink;
-    private boolean homeLoaded;
+
+    private String currentCode;
+    private String currentType;
+    private String currentShareLink;
+
+    // ---------- lifecycle ----------
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setContentView(buildUi());
+        renderRecents();
 
-        FrameLayout root = new FrameLayout(this);
-        rootLayout = root;
-        root.setBackgroundColor(Color.parseColor("#0b0f17"));
-
-        webView = new WebView(this);
-        webView.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        webView.setBackgroundColor(Color.parseColor("#0b0f17"));
-
-        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        FrameLayout.LayoutParams pbParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 6);
-        progressBar.setLayoutParams(pbParams);
-        progressBar.setMax(100);
-
-        root.addView(webView);
-        root.addView(progressBar);
-        setContentView(root);
-
-        WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setLoadWithOverviewMode(true);
-        settings.setUseWideViewPort(true);
-        settings.setSupportZoom(false);
-        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        // Present as a normal mobile browser so Instagram embeds behave.
-        settings.setUserAgentString(
-                "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
-                        + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
-
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
-
-        webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public void onProgressChanged(WebView view, int newProgress) {
-                progressBar.setProgress(newProgress);
-                progressBar.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
-            }
-
-            /* Full-screen video: show the page's fullscreen view edge-to-edge. */
-            @Override
-            public void onShowCustomView(View view, CustomViewCallback callback) {
-                if (customView != null) {
-                    callback.onCustomViewHidden();
-                    return;
-                }
-                customView = view;
-                customViewCallback = callback;
-                rootLayout.addView(customView, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                webView.setVisibility(View.GONE);
-                getWindow().getDecorView().setSystemUiVisibility(
-                        View.SYSTEM_UI_FLAG_FULLSCREEN
-                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-            }
-
-            @Override
-            public void onHideCustomView() {
-                if (customView == null) return;
-                rootLayout.removeView(customView);
-                customView = null;
-                webView.setVisibility(View.VISIBLE);
-                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
-                if (customViewCallback != null) {
-                    customViewCallback.onCustomViewHidden();
-                    customViewCallback = null;
-                }
-            }
-        });
-
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                Uri uri = request.getUrl();
-                String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
-                // WhatsApp share: hand the text straight to WhatsApp so the
-                // user picks people in WhatsApp's own contact picker.
-                if (host.equals("wa.me") || host.endsWith(".whatsapp.com")
-                        || host.equals("api.whatsapp.com")) {
-                    shareToWhatsApp(extractWhatsAppText(uri));
-                    return true;
-                }
-                // Keep Instagram main-frame navigations inside the app:
-                // the embed player itself (subframe) is unaffected.
-                if (host.equals("instagram.com") || host.endsWith(".instagram.com")) {
-                    return true;
-                }
-                // Other external schemes go to their apps.
-                String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
-                if (scheme.equals("whatsapp")) {
-                    shareToWhatsApp(extractWhatsAppText(uri));
-                    return true;
-                }
-                if (!scheme.equals("http") && !scheme.equals("https")) {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                    } catch (Exception ignored) {
-                        // No app can handle it; stay in ReelLink.
-                    }
-                    return true;
-                }
-                return false;
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                super.onPageFinished(view, url);
-                if (url != null && url.startsWith(HOME_URL)) {
-                    homeLoaded = true;
-                    injectPendingLink();
-                }
-            }
-        });
-
-        pendingIgLink = extractIgLink(getIntent());
-        webView.loadUrl(HOME_URL);
+        String link = extractIgLink(getIntent());
+        if (link != null) {
+            input.setText(link);
+            playFromInput(true);
+        }
     }
 
     @Override
@@ -184,16 +105,475 @@ public class MainActivity extends Activity {
         setIntent(intent);
         String link = extractIgLink(intent);
         if (link != null) {
-            pendingIgLink = link;
-            if (homeLoaded) {
-                injectPendingLink();
-            } else {
-                webView.loadUrl(HOME_URL);
+            input.setText(link);
+            playFromInput(true);
+        }
+    }
+
+    // ---------- UI ----------
+
+    private View buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        scroll.setFillViewport(true);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(18);
+        col.setPadding(pad, dp(22), pad, pad);
+        scroll.addView(col, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView title = new TextView(this);
+        title.setText("ReelLink");
+        title.setTextColor(TEXT);
+        title.setTextSize(26);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("Paste an Instagram link. Watch it here. Send it anywhere.");
+        sub.setTextColor(MUTED);
+        sub.setTextSize(13.5f);
+        sub.setPadding(0, dp(4), 0, dp(18));
+        col.addView(sub);
+
+        // Link inbox: one box, Paste + Watch.
+        LinearLayout inputRow = new LinearLayout(this);
+        inputRow.setOrientation(LinearLayout.HORIZONTAL);
+        input = new EditText(this);
+        input.setHint("Paste Instagram link…");
+        input.setHintTextColor(MUTED);
+        input.setTextColor(TEXT);
+        input.setTextSize(14.5f);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
+        input.setBackground(roundedBg(CARD, BORDER, 12));
+        input.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        inputRow.addView(input, inputLp);
+
+        Button pasteBtn = smallButton("Paste", CARD, TEXT);
+        LinearLayout.LayoutParams pasteLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        pasteLp.leftMargin = dp(8);
+        inputRow.addView(pasteBtn, pasteLp);
+        col.addView(inputRow);
+
+        Button watchBtn = bigButton("▶  Watch video", ACCENT, Color.WHITE);
+        LinearLayout.LayoutParams watchLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        watchLp.topMargin = dp(10);
+        col.addView(watchBtn, watchLp);
+
+        errorText = new TextView(this);
+        errorText.setTextColor(Color.parseColor("#ff7a7a"));
+        errorText.setTextSize(13f);
+        errorText.setVisibility(View.GONE);
+        errorText.setPadding(0, dp(8), 0, 0);
+        col.addView(errorText);
+
+        // Player (clean cropped embed, video only).
+        playerHolder = new FrameLayout(this);
+        playerHolder.setBackgroundColor(Color.BLACK);
+        playerHolder.setVisibility(View.GONE);
+        LinearLayout.LayoutParams playerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(520));
+        playerLp.topMargin = dp(16);
+        col.addView(playerHolder, playerLp);
+
+        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setVisibility(View.GONE);
+        FrameLayout.LayoutParams pbLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
+        playerHolder.addView(progressBar, pbLp);
+
+        // Share row: generated link + WhatsApp + Copy.
+        shareRow = new LinearLayout(this);
+        shareRow.setOrientation(LinearLayout.VERTICAL);
+        shareRow.setVisibility(View.GONE);
+        shareLinkText = new TextView(this);
+        shareLinkText.setTextColor(MUTED);
+        shareLinkText.setTextSize(12.5f);
+        shareLinkText.setSingleLine(true);
+        shareLinkText.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        shareLinkText.setPadding(0, dp(12), 0, dp(8));
+        shareRow.addView(shareLinkText);
+
+        LinearLayout shareBtns = new LinearLayout(this);
+        shareBtns.setOrientation(LinearLayout.HORIZONTAL);
+        Button whatsBtn = bigButton("Send on WhatsApp", GREEN, Color.WHITE);
+        LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        shareBtns.addView(whatsBtn, wLp);
+        Button copyBtn = bigButton("Copy link", CARD, TEXT);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cLp.leftMargin = dp(8);
+        shareBtns.addView(copyBtn, cLp);
+        shareRow.addView(shareBtns);
+        col.addView(shareRow);
+
+        // Recents (24 hours only).
+        TextView recentsTitle = new TextView(this);
+        recentsTitle.setText("Recent (last 24 hours)");
+        recentsTitle.setTextColor(TEXT);
+        recentsTitle.setTextSize(15);
+        recentsTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        recentsTitle.setPadding(0, dp(24), 0, dp(8));
+        col.addView(recentsTitle);
+
+        recentsBox = new LinearLayout(this);
+        recentsBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(recentsBox);
+
+        rootLayout = new FrameLayout(this);
+        rootLayout.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        pasteBtn.setOnClickListener(v -> pasteFromClipboard());
+        watchBtn.setOnClickListener(v -> playFromInput(false));
+        whatsBtn.setOnClickListener(v -> shareToWhatsApp());
+        copyBtn.setOnClickListener(v -> copyShareLink(true));
+
+        return rootLayout;
+    }
+
+    private Button bigButton(String label, int bg, int fg) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextColor(fg);
+        b.setTextSize(15);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setAllCaps(false);
+        b.setBackground(roundedBg(bg, bg, 12));
+        b.setPadding(dp(12), dp(12), dp(12), dp(12));
+        return b;
+    }
+
+    private Button smallButton(String label, int bg, int fg) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextColor(fg);
+        b.setTextSize(14);
+        b.setAllCaps(false);
+        b.setBackground(roundedBg(bg, BORDER, 12));
+        b.setPadding(dp(14), dp(10), dp(14), dp(10));
+        return b;
+    }
+
+    private GradientDrawable roundedBg(int fill, int stroke, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(radiusDp));
+        g.setColor(fill);
+        g.setStroke(dp(1), stroke);
+        return g;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    // ---------- core flow ----------
+
+    private void pasteFromClipboard() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null && cm.hasPrimaryClip()) {
+            CharSequence text = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+            if (text != null && text.length() > 0) {
+                input.setText(text.toString().trim());
+                playFromInput(false);
+                return;
+            }
+        }
+        input.requestFocus();
+    }
+
+    private void playFromInput(boolean fromShare) {
+        String raw = input.getText() == null ? "" : input.getText().toString().trim();
+        String[] parsed = parseIgLink(raw);
+        if (parsed == null) {
+            showError(raw.isEmpty()
+                    ? "Paste an Instagram link first."
+                    : "That is not a valid Instagram video link. Open the reel in Instagram, tap Share → Copy link, and paste that.");
+            return;
+        }
+        errorText.setVisibility(View.GONE);
+        currentCode = parsed[0];
+        currentType = parsed[1];
+        currentShareLink = buildShareLink(currentCode, currentType);
+        shareLinkText.setText(currentShareLink);
+        shareRow.setVisibility(View.VISIBLE);
+        playVideo(currentCode, currentType);
+        addRecent(currentCode, currentType);
+        if (fromShare) {
+            copyShareLink(false);
+            Toast.makeText(this, "Link ready & copied — tap WhatsApp to send it", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showError(String msg) {
+        errorText.setText(msg);
+        errorText.setVisibility(View.VISIBLE);
+    }
+
+    /** Returns {code, type} or null. */
+    private String[] parseIgLink(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (text.isEmpty()) return null;
+        if (BARE_CODE_PATTERN.matcher(text).matches()) return new String[]{text, "reel"};
+        Matcher m = CODE_PATTERN.matcher(text);
+        if (m.find()) {
+            String seg = m.group(1).toLowerCase();
+            String type = seg.equals("p") ? "p" : seg.equals("tv") ? "tv" : "reel";
+            return new String[]{m.group(2), type};
+        }
+        return null;
+    }
+
+    private String buildShareLink(String code, String type) {
+        String link = SITE_BASE + "watch.html?v=" + code;
+        if (!"reel".equals(type)) link += "&t=" + type;
+        return link;
+    }
+
+    private String embedUrl(String code, String type) {
+        String seg = "p".equals(type) ? "p" : "tv".equals(type) ? "tv" : "reel";
+        return "https://www.instagram.com/" + seg + "/" + code + "/embed/";
+    }
+
+    // ---------- player ----------
+
+    private void playVideo(String code, String type) {
+        playerHolder.setVisibility(View.VISIBLE);
+        progressBar.setVisibility(View.VISIBLE);
+        if (playerView == null) {
+            playerView = new WebView(this);
+            playerView.setBackgroundColor(Color.BLACK);
+            WebSettings s = playerView.getSettings();
+            s.setJavaScriptEnabled(true);
+            s.setDomStorageEnabled(true);
+            s.setMediaPlaybackRequiresUserGesture(false);
+            s.setUserAgentString(
+                    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
+                            + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+            CookieManager.getInstance().setAcceptCookie(true);
+            CookieManager.getInstance().setAcceptThirdPartyCookies(playerView, true);
+            playerView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public void onProgressChanged(WebView view, int p) {
+                    progressBar.setVisibility(p >= 100 ? View.GONE : View.VISIBLE);
+                }
+
+                @Override
+                public void onShowCustomView(View view, CustomViewCallback callback) {
+                    if (customView != null) {
+                        callback.onCustomViewHidden();
+                        return;
+                    }
+                    customView = view;
+                    customViewCallback = callback;
+                    rootLayout.addView(customView, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                    getWindow().getDecorView().setSystemUiVisibility(
+                            View.SYSTEM_UI_FLAG_FULLSCREEN
+                                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                }
+
+                @Override
+                public void onHideCustomView() {
+                    if (customView == null) return;
+                    rootLayout.removeView(customView);
+                    customView = null;
+                    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                    if (customViewCallback != null) {
+                        customViewCallback.onCustomViewHidden();
+                        customViewCallback = null;
+                    }
+                }
+            });
+            playerView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    String host = request.getUrl().getHost();
+                    // Keep the user in ReelLink: Instagram tap-throughs are blocked.
+                    return host != null && (host.equals("instagram.com") || host.endsWith(".instagram.com"));
+                }
+            });
+            playerHolder.addView(playerView, 0, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        int footerCrop = "p".equals(type) ? 300 : "tv".equals(type) ? 220 : 240;
+        String html = "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+                + "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                + "<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}"
+                + ".crop{position:absolute;inset:0;overflow:hidden}"
+                + "iframe{position:absolute;left:0;width:100%;border:0;top:-54px;height:calc(100% + 54px + " + footerCrop + "px)}"
+                + "</style></head><body><div class='crop'>"
+                + "<iframe src='" + embedUrl(code, type) + "' allowfullscreen scrolling='no' "
+                + "allow='autoplay; encrypted-media; picture-in-picture; fullscreen'></iframe>"
+                + "</div></body></html>";
+        playerView.loadDataWithBaseURL("https://noctsaku.github.io/", html, "text/html", "utf-8", null);
+    }
+
+    // ---------- sharing ----------
+
+    private void shareToWhatsApp() {
+        if (currentShareLink == null) return;
+        String text = "Watch this video: " + currentShareLink;
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        send.setPackage("com.whatsapp");
+        try {
+            startActivity(send);
+        } catch (Exception e) {
+            try {
+                startActivity(Intent.createChooser(send, "Send link"));
+            } catch (Exception ignored) {
             }
         }
     }
 
-    /** Pull an Instagram URL out of a VIEW or SEND intent, if present. */
+    private void copyShareLink(boolean toast) {
+        if (currentShareLink == null) return;
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("ReelLink", currentShareLink));
+        if (toast) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+    }
+
+    // ---------- recents (24-hour expiry) ----------
+
+    private static class Recent {
+        String code;
+        String type;
+        long at;
+    }
+
+    private List<Recent> loadRecents() {
+        List<Recent> out = new ArrayList<>();
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String raw = prefs.getString(KEY_RECENTS, "[]");
+        long now = System.currentTimeMillis();
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                Recent r = new Recent();
+                r.code = o.optString("code");
+                r.type = o.optString("type", "reel");
+                r.at = o.optLong("at", 0);
+                if (!r.code.isEmpty() && now - r.at < RECENT_TTL_MS) out.add(r);
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private void saveRecents(List<Recent> list) {
+        JSONArray arr = new JSONArray();
+        try {
+            for (Recent r : list) {
+                JSONObject o = new JSONObject();
+                o.put("code", r.code);
+                o.put("type", r.type);
+                o.put("at", r.at);
+                arr.put(o);
+            }
+        } catch (Exception ignored) {
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_RECENTS, arr.toString()).apply();
+    }
+
+    private void addRecent(String code, String type) {
+        List<Recent> list = loadRecents();
+        list.removeIf(r -> r.code.equals(code) && r.type.equals(type));
+        Recent r = new Recent();
+        r.code = code;
+        r.type = type;
+        r.at = System.currentTimeMillis();
+        list.add(0, r);
+        while (list.size() > MAX_RECENTS) list.remove(list.size() - 1);
+        saveRecents(list);
+        renderRecents();
+    }
+
+    private void renderRecents() {
+        List<Recent> list = loadRecents();
+        saveRecents(list); // persist the 24-hour cleanup
+        recentsBox.removeAllViews();
+        if (list.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Videos you watch will stay here for 24 hours.");
+            empty.setTextColor(MUTED);
+            empty.setTextSize(13f);
+            recentsBox.addView(empty);
+            return;
+        }
+        for (Recent r : list) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(roundedBg(CARD, BORDER, 12));
+            row.setPadding(dp(14), dp(10), dp(10), dp(10));
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = dp(8);
+
+            LinearLayout meta = new LinearLayout(this);
+            meta.setOrientation(LinearLayout.VERTICAL);
+            TextView codeTv = new TextView(this);
+            codeTv.setText(typeLabel(r.type) + " · " + r.code);
+            codeTv.setTextColor(TEXT);
+            codeTv.setTextSize(13.5f);
+            TextView timeTv = new TextView(this);
+            timeTv.setText(timeAgo(r.at));
+            timeTv.setTextColor(MUTED);
+            timeTv.setTextSize(12f);
+            meta.addView(codeTv);
+            meta.addView(timeTv);
+            row.addView(meta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            Button playBtn = smallButton("Play", CARD, TEXT);
+            playBtn.setOnClickListener(v -> {
+                input.setText("https://www.instagram.com/" + ("p".equals(r.type) ? "p" : "tv".equals(r.type) ? "tv" : "reel") + "/" + r.code + "/");
+                playFromInput(false);
+            });
+            row.addView(playBtn);
+
+            Button delBtn = smallButton("✕", CARD, MUTED);
+            LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            delLp.leftMargin = dp(6);
+            delBtn.setOnClickListener(v -> {
+                List<Recent> next = loadRecents();
+                next.removeIf(x -> x.code.equals(r.code) && x.type.equals(r.type));
+                saveRecents(next);
+                renderRecents();
+            });
+            row.addView(delBtn, delLp);
+
+            recentsBox.addView(row, rowLp);
+        }
+    }
+
+    private String typeLabel(String type) {
+        return "p".equals(type) ? "Post" : "tv".equals(type) ? "Video" : "Reel";
+    }
+
+    private String timeAgo(long ts) {
+        long s = (System.currentTimeMillis() - ts) / 1000;
+        if (s < 60) return "just now";
+        long m = s / 60;
+        if (m < 60) return m + " min ago";
+        long h = m / 60;
+        return h + (h == 1 ? " hr ago" : " hrs ago");
+    }
+
+    // ---------- intents ----------
+
     private String extractIgLink(Intent intent) {
         if (intent == null) return null;
         String action = intent.getAction();
@@ -210,101 +590,10 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    /** Fill the ReelLink paste box with the shared link and submit it. */
-    private void injectPendingLink() {
-        if (pendingIgLink == null) return;
-        final String link = pendingIgLink;
-        pendingIgLink = null;
-        String js = "(function(){"
-                + "var i=document.getElementById('ig-url');"
-                + "if(!i){return;}"
-                + "i.value=" + jsQuote(link) + ";"
-                + "var f=document.getElementById('link-form');"
-                + "if(f){f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));}"
-                + "})();";
-        webView.evaluateJavascript(js, null);
-        // The link is auto-detected and generated: copy it and point the
-        // user at the WhatsApp button so sharing takes one tap.
-        new Handler(Looper.getMainLooper()).postDelayed(this::finishShareFlow, 900);
-    }
-
-    /** After auto-generating from a shared link: copy it, highlight WhatsApp. */
-    private void finishShareFlow() {
-        String js = "(function(){"
-                + "var s=document.getElementById('share-link');"
-                + "var w=document.getElementById('whatsapp-btn');"
-                + "if(w){w.scrollIntoView({behavior:'smooth',block:'center'});"
-                + "w.style.boxShadow='0 0 0 3px #25D366';"
-                + "setTimeout(function(){w.style.boxShadow='';},4000);}"
-                + "return s?s.value:'';"
-                + "})();";
-        webView.evaluateJavascript(js, value -> {
-            String shareLink = value == null ? "" : value.replaceAll("^\"|\"$", "");
-            if (!shareLink.isEmpty()) {
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("ReelLink", shareLink));
-                }
-                Toast.makeText(this,
-                        "Link ready & copied — tap WhatsApp to send it",
-                        Toast.LENGTH_LONG).show();
-            }
-        });
-    }
-
-    /** Open WhatsApp's contact picker with the share text pre-filled. */
-    private void shareToWhatsApp(String text) {
-        if (text == null || text.isEmpty()) text = "Watch this video";
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_TEXT, text);
-        send.setPackage("com.whatsapp");
-        try {
-            startActivity(send);
-        } catch (Exception e) {
-            // WhatsApp not installed: fall back to the system share sheet.
-            try {
-                startActivity(Intent.createChooser(send, "Send link"));
-            } catch (Exception ignored) {
-                // Nothing can handle it; stay in ReelLink.
-            }
-        }
-    }
-
-    /** Pull the ?text= payload out of a wa.me / whatsapp share URL. */
-    private String extractWhatsAppText(Uri uri) {
-        String text = uri.getQueryParameter("text");
-        if (text != null) return text;
-        String raw = uri.toString();
-        int idx = raw.indexOf("text=");
-        if (idx >= 0) {
-            try {
-                return URLDecoder.decode(raw.substring(idx + 5), "UTF-8");
-            } catch (UnsupportedEncodingException ignored) {
-                return raw.substring(idx + 5);
-            }
-        }
-        return null;
-    }
-
-    private String jsQuote(String s) {
-        StringBuilder sb = new StringBuilder("'");
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '\'' || c == '\\') sb.append('\\').append(c);
-            else if (c == '\n') sb.append("\\n");
-            else if (c == '\r') sb.append("\\r");
-            else sb.append(c);
-        }
-        return sb.append('\'').toString();
-    }
-
     @Override
     public void onBackPressed() {
-        if (customView != null) {
-            webView.getWebChromeClient().onHideCustomView();
-        } else if (webView != null && webView.canGoBack()) {
-            webView.goBack();
+        if (customView != null && playerView != null) {
+            playerView.getWebChromeClient().onHideCustomView();
         } else {
             super.onBackPressed();
         }
@@ -312,9 +601,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (webView != null) {
-            webView.destroy();
-        }
+        if (playerView != null) playerView.destroy();
         super.onDestroy();
     }
 }
