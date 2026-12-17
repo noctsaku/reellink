@@ -56,7 +56,7 @@
       videoH = Math.min(videoH, embedHeight - HEADER_PX - FOOTER_PX);
     }
     if (videoH < 50) videoH = stageW * boxAspect;
-    var scale = (stageH / videoH) * 1.02;
+    var scale = ((stageH + HEADER_PX) / videoH) * 1.02;
     if (scale < 1) scale = 1;
     if (scale > 2.4) scale = 2.4;
     frame.style.height = embedHeight ? embedHeight + 'px' : 'calc(100% + ' + (HEADER_PX + FOOTER_PX + 200) + 'px)';
