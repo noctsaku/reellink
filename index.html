@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ReelLink — send reels anyone can watch</title>
+<meta name="description" content="Paste an Instagram reel or video link and get a shareable link that plays the video directly in the browser — no Instagram app, no login.">
+<meta name="theme-color" content="#0b0f17">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ReelLink">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>
+    </div>
+    <div>
+      <div class="brand-name">Reel<span>Link</span></div>
+      <div class="brand-tag">Send reels anyone can watch — no Instagram needed</div>
+    </div>
+  </header>
+
+  <section class="card">
+    <h1>Make a watchable link</h1>
+    <p class="lead">Paste an Instagram reel, post, or video link. You get your own link — whoever opens it watches the video right in the browser, like a YouTube link.</p>
+    <form id="link-form">
+      <label class="field-label" for="ig-url">Instagram link</label>
+      <div class="input-row">
+        <input type="url" id="ig-url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://www.instagram.com/reel/…">
+        <button type="button" class="btn-ghost" id="paste-btn">Paste</button>
+      </div>
+      <button type="submit" class="btn-primary">Make my link</button>
+      <p class="error" id="error" role="alert"></p>
+    </form>
+
+    <div class="result" id="result">
+      <label class="field-label" for="share-link" style="margin-top:16px">Your shareable link</label>
+      <div class="result-link-row">
+        <input type="text" id="share-link" readonly>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-ghost" id="copy-btn">Copy link</button>
+        <a class="btn btn-whatsapp" id="whatsapp-btn" href="#" target="_blank" rel="noopener">Send on WhatsApp</a>
+        <a class="btn btn-ghost" id="preview-btn" href="#">Preview</a>
+      </div>
+      <p class="copied-note" id="copied-note">Copied ✓</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="recents-head">
+      <h2>Your recent links</h2>
+      <button type="button" class="link-btn" id="clear-recents">Clear all</button>
+    </div>
+    <div id="recents-list"></div>
+  </section>
+
+  <section class="card how">
+    <h2 style="color:var(--text)">How it works</h2>
+    <ol>
+      <li>In Instagram, open the reel → <strong>Share → Copy link</strong>.</li>
+      <li>Paste it here and tap <strong>Make my link</strong>.</li>
+      <li>Send your ReelLink on WhatsApp. It opens and plays — no Instagram, no login.</li>
+    </ol>
+    <p style="margin:12px 0 0">Works for <strong>public</strong> videos. Private or deleted videos cannot play anywhere without an Instagram login, so those links will show a friendly message instead.</p>
+  </section>
+
+  <footer>
+    ReelLink runs fully in your browser — nothing is uploaded anywhere.<br>
+    Videos play through Instagram's official embed and belong to their creators.
+  </footer>
+</div>
+
+<script src="assets/parse.js"></script>
+<script src="assets/home.js"></script>
+<script src="assets/pwa.js"></script>
+</body>
+</html>

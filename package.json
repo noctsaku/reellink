@@ -1,0 +1,1 @@
+{"description":"Paste an Instagram reel or video link and get a shareable link that plays the video directly in the browser — no Instagram app, no login.","license":"MIT","name":"reellink","private":true,"scripts":{"test":"node --test tests/parse.test.js"},"version":"1.0.0"}

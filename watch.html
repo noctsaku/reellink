@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Watch — ReelLink</title>
+<meta name="description" content="Watch this Instagram video directly in your browser — no Instagram app or login needed.">
+<meta name="theme-color" content="#0b0f17">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta property="og:title" content="Watch this video — ReelLink">
+<meta property="og:description" content="Plays right here in your browser. No Instagram app or login needed.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="brand">
+    <a class="brand-link" href="index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>
+      </span>
+      <span>
+        <span class="brand-name">Reel<span>Link</span></span><br>
+        <span class="brand-tag">Watch without Instagram</span>
+      </span>
+    </a>
+  </header>
+
+  <h1 class="watch-title" id="watch-title">Shared reel</h1>
+  <p class="watch-sub" id="watch-sub">Tap the video to play. No Instagram app or login needed.</p>
+
+  <div class="player-shell" id="player-shell">
+    <iframe id="player-frame" title="Instagram video player" allowfullscreen
+      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+      referrerpolicy="strict-origin-when-cross-origin" scrolling="no"></iframe>
+    <div class="player-loading" id="player-loading">
+      <div class="spinner" aria-hidden="true"></div>
+      <div>Loading video…</div>
+    </div>
+  </div>
+
+  <div class="fallback" id="broken">
+    <strong>This link is broken.</strong> The video code is missing, so there is nothing to play.
+    Ask the sender to make a fresh link, or <a href="index.html" style="color:var(--accent-2)">make your own</a>.
+  </div>
+
+  <div class="fallback" id="fallback">
+    <strong>Video not playing?</strong> It may be private, removed, or blocked by Instagram in this browser.
+    Try the alternate player, or open the original post below — public videos play there without an account in most browsers.
+    <div class="btn-row">
+      <button type="button" class="btn btn-ghost" id="alt-player-btn">Try alternate player</button>
+    </div>
+  </div>
+
+  <div class="watch-actions">
+    <button type="button" class="btn btn-ghost" id="copy-btn">Copy this link</button>
+    <a class="btn btn-whatsapp" id="whatsapp-btn" href="#" target="_blank" rel="noopener">Share on WhatsApp</a>
+    <a class="btn btn-ghost" id="original-btn" href="#" target="_blank" rel="noopener">Open original</a>
+  </div>
+  <p class="copied-note" id="copied-note">Copied ✓</p>
+
+  <p class="cta-home"><a href="index.html">Make your own ReelLink →</a></p>
+
+  <footer>
+    Videos play through Instagram's official embed and belong to their creators.<br>
+    ReelLink never asks for your Instagram login.
+  </footer>
+</div>
+
+<script src="assets/parse.js"></script>
+<script src="assets/watch.js"></script>
+<script src="assets/pwa.js"></script>
+</body>
+</html>
