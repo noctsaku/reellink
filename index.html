@@ -35,9 +35,16 @@
         <input type="url" id="ig-url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://www.instagram.com/reel/…">
         <button type="button" class="btn-ghost" id="paste-btn">Paste</button>
       </div>
-      <button type="submit" class="btn-primary">Make my link</button>
+      <button type="submit" class="btn-primary">▶ Watch video &amp; make link</button>
       <p class="error" id="error" role="alert"></p>
     </form>
+
+    <div class="player-box" id="player-box" hidden>
+      <div class="player-frame">
+        <iframe id="player-iframe" title="Video player" allowfullscreen scrolling="no" allow="autoplay; encrypted-media; picture-in-picture"></iframe>
+      </div>
+      <p class="player-note">Playing right here — no Instagram needed. If it stays blank, the video may be private or removed.</p>
+    </div>
 
     <div class="result" id="result">
       <label class="field-label" for="share-link" style="margin-top:16px">Your shareable link</label>
@@ -61,11 +68,21 @@
     <div id="recents-list"></div>
   </section>
 
+  <section class="card download">
+    <h2 style="color:var(--text)">Get the app</h2>
+    <p style="margin:0 0 14px">Use ReelLink right here in your browser, add it to your phone's home screen, or download it and host it anywhere.</p>
+    <div class="btn-row">
+      <a class="btn btn-primary download-btn" href="https://github.com/noctsaku/reellink/releases/download/v1.0.0/reellink-v1.0.0.zip">⬇ Download ReelLink (ZIP)</a>
+    </div>
+    <p style="margin:12px 0 0">On your phone: open this page → browser menu → <strong>Add to Home screen</strong>. It then opens like a normal app.<br>
+    Source code: <a href="https://github.com/noctsaku/reellink" target="_blank" rel="noopener">github.com/noctsaku/reellink</a></p>
+  </section>
+
   <section class="card how">
     <h2 style="color:var(--text)">How it works</h2>
     <ol>
       <li>In Instagram, open the reel → <strong>Share → Copy link</strong>.</li>
-      <li>Paste it here and tap <strong>Make my link</strong>.</li>
+      <li>Paste it here and tap <strong>Watch video &amp; make link</strong> — the video plays right on this page.</li>
       <li>Send your ReelLink on WhatsApp. It opens and plays — no Instagram, no login.</li>
     </ol>
     <p style="margin:12px 0 0">Works for <strong>public</strong> videos. Private or deleted videos cannot play anywhere without an Instagram login, so those links will show a friendly message instead.</p>
