@@ -45,16 +45,18 @@
     var stageH = stageEl.clientHeight;
     var stageW = stageEl.clientWidth;
     if (!stageH || !stageW) return;
-    /* Instagram's embed caps the video height (~600px) and reports the
-       iframe's full height back, so trust the cap model and only accept a
-       reported height when it is smaller than the intrinsic content height. */
-    var videoH = Math.min(stageW * videoAspect, 600);
-    var intrinsic = stageW * videoAspect + HEADER_PX + FOOTER_PX;
+    /* Instagram's embed renders reels in a 4:5 video box (the 9:16 video is
+       letterboxed inside it) and reports the iframe's full height back, so
+       model the box height directly and only accept a reported height when
+       it is smaller than the intrinsic content height. */
+    var boxAspect = parsed.type === 'p' ? 1.0 : 1.25;
+    var videoH = stageW * boxAspect;
+    var intrinsic = videoH + HEADER_PX + FOOTER_PX;
     if (embedHeight && embedHeight > 200 && embedHeight < intrinsic + 40) {
       videoH = Math.min(videoH, embedHeight - HEADER_PX - FOOTER_PX);
     }
-    if (videoH < 50) videoH = Math.min(stageW * videoAspect, 600);
-    var scale = (stageH / videoH) * 1.03;
+    if (videoH < 50) videoH = stageW * boxAspect;
+    var scale = (stageH / videoH) * 1.02;
     if (scale < 1) scale = 1;
     if (scale > 2.4) scale = 2.4;
     frame.style.height = embedHeight ? embedHeight + 'px' : 'calc(100% + ' + (HEADER_PX + FOOTER_PX + 200) + 'px)';
@@ -173,9 +175,11 @@
 
   /* If the embed stays blank (private/removed/blocked), say so plainly. */
   window.setTimeout(function () {
-    if (!loaded) loading.classList.add('hide');
-    fallback.classList.add('show');
-  }, 7000);
+    if (!loaded) {
+      loading.classList.add('hide');
+      fallback.classList.add('show');
+    }
+  }, 12000);
 
   /* True fullscreen for the stage. */
   fsBtn.addEventListener('click', function () {
