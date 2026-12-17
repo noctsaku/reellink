@@ -452,7 +452,7 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
-        int footerCrop = "p".equals(type) ? 300 : "tv".equals(type) ? 220 : 240;
+        int footerCrop = "p".equals(type) ? 540 : "tv".equals(type) ? 420 : 460;
         String html = "<!DOCTYPE html><html><head><meta charset='utf-8'>"
                 + "<meta name='viewport' content='width=device-width,initial-scale=1'>"
                 + "<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}"
